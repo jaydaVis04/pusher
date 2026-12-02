@@ -1,6 +1,1 @@
-#FIRST
-dd if=/dev/re_mem of=/data/local/tmp/md_low.bin bs=4096 count=336 && ls -l /data/local/tmp/md_low.bin && wc -c /data/local/tmp/md_low.bin
-#SECOND
-for off in 1322866 1323462 1329564 1329908; do printf "offset %d: " "$off"; dd if=/data/local/tmp/md_low.bin bs=1 skip="$off" count=16 2>/dev/null | od -An -v -tx1; done
-#THIRD
-dd if=/data/local/tmp/md_low.bin bs=1 skip=1322866 count=16
+g=$(find "$HOME" /home/jay /opt -maxdepth 6 -type f -name ghidraRun -print -quit 2>/dev/null); if [ -n "$g" ]; then python3 setup_ubuntu.py --no-apt --ghidra-dir "$(dirname "$g")"; else echo "Ghidra not found"; f
