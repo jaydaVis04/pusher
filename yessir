@@ -1,45 +1,21 @@
-python3 - <<'PY'
-from pathlib import Path
-import hashlib
+## My goal
 
-first = Path("current-6478f000.bin").read_bytes()
-second = Path("second-6478f000.bin").read_bytes()
-base = 0x6478f000
-anchor_offset = 0x298
-length = 16
+I’m building JDBG, a live debugger for the MediaTek MD1 cellular modem inside my Samsung SM-A065M. Android runs on the phone’s application processor. The modem is a separate processor running its own MIPS firmware, with its own tasks, memory, and interrupts. I want to connect to the running phone, inspect memory the modem is actually using, and verify that the modem sees a change I make. From there, I want to read its registers and program counter, pause and resume execution, single-step instructions, and set breakpoints.
 
-if len(first) != len(second):
-    raise SystemExit(
-        f"Capture sizes differ: {len(first)} versus {len(second)}"
-    )
+## What I’ve been doing
 
-differences = [
-    i for i, (a, b) in enumerate(zip(first, second))
-    if a != b
-]
+I’ve been working out how the Android kernel’s view of the modem relates to the modem firmware’s own view. I matched the ROM in my Ghidra project by hash and matched its firmware release identifier to the one reported by the handset. Then I traced initialization code, interrupt handling, function calls, and memory allocation in the firmware alongside MediaTek’s Android kernel drivers.
 
-print("first sha256: ", hashlib.sha256(first).hexdigest())
-print("second sha256:", hashlib.sha256(second).hexdigest())
-print("changed bytes:", len(differences))
-print(
-    "first @0x298: ",
-    first[anchor_offset:anchor_offset + length].hex()
-)
-print(
-    "second @0x298:",
-    second[anchor_offset:anchor_offset + length].hex()
-)
+That work established what some of the memory is for. The kernel describes Bank 0 as a reservation for modem code and data. Bank 4 contains shared queues and records that Android and the modem use to communicate. I traced how a modem message reaches Android through an interrupt, a shared-memory queue, and a kernel callback. Inside the firmware, I also traced how the thread-stack creator obtains storage from either internal RAM or system memory and returns a buffer pointer to its caller. Which bank backs a particular running task’s stack or heap remains open.
 
-if not differences:
-    print("IDENTICAL: both 4096-byte captures are byte-for-byte equal")
-else:
-    print(f"first changed offset: 0x{differences[0]:x}")
-    print(f"last changed offset:  0x{differences[-1]:x}")
-    print("sample changed offsets (up to 32):")
+## What I’ve built and demonstrated
 
-    for offset in differences[:32]:
-        print(
-            f"0x{base + offset:x}: "
-            f"{first[offset]:02x} -> {second[offset]:02x}"
-        )
-PY
+I developed a Python debugger front end, a C protocol handler for host testing, and a live ADB connection to the handset. The host suite reached 61 passing tests. On the actual phone, JDBG observed fresh modem status replies roughly 15 seconds apart. While the Bank 0 kernel driver was present, it also read four bytes at driver offset zero: 08 01 06 3c. JDBG decoded those bytes as the MIPS instruction lui $6, 0x0108, and LLVM independently agreed with the decoding. Whether the running modem fetched that instruction at the proposed address is still unverified.
+
+I also investigated a write that initially appeared successful. The kernel driver reported seeing the replacement byte inside the write call. A fresh read returned the original bytes before the restore request. That finding changed how JDBG reports writes. It now identifies which component acknowledged the operation, so a driver or test result cannot be mistaken for confirmation from the modem.
+
+## Where I currently am
+
+I have working live modem diagnostics and a debugger prototype. At the last handset check, root ADB worked and Android reported MD1 ready. The memory-driver device nodes were absent after reboot, so the earlier four-byte read was unavailable in that session.
+
+The immediate milestone is to verify a known modem memory location end to end, including an independent observation from MD1 that it sees a changed value. I haven’t yet verified live task-stack or heap locations, the modem’s interrupt-vector table, or a modem-visible write. Register inspection, breakpoints, and execution control remain open.
